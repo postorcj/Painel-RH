@@ -448,6 +448,7 @@ dl.kv dd{margin:0;font-weight:600;word-break:break-word}
 .meu-abas button{border:1px solid var(--linha);background:#fff;border-radius:999px;padding:9px 14px;font:600 15px/1 inherit;font-family:inherit;color:var(--verde);cursor:pointer;min-height:40px}
 .meu-abas button.on{background:var(--verde);color:#fff;border-color:var(--verde)}
 .meu-filtro{display:flex;align-items:center;gap:10px}.meu-filtro label{font-weight:600;white-space:nowrap}.meu-filtro select{flex:1}
+.av-meu{border:2px solid var(--ouro);background:#FFF8E1}.av-meu h3{margin-bottom:4px}.av-meu p{margin:4px 0}
 .meu-dest{background:var(--verde);color:#fff;border:0}.meu-dest h3{color:var(--ouro)}.meu-dest small{opacity:.85}
 .meu-mes{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.meu-mes h3{margin:0}
 .meu-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
@@ -481,6 +482,12 @@ details.ger-d{border:0;padding:4px 0 0}.ger-l{display:grid;grid-template-columns
 .lei-doc{display:grid;gap:10px;margin:12px 0}.lei-pag{display:block;width:100%;height:auto;background:#fff;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.16)}
 .lei-marca{text-align:center;color:var(--cinza);font-size:13px;margin:4px 0}
 .lei-st{margin:0 0 12px;font-weight:600;color:var(--cinza)}.lei-st.ok{color:var(--verde2)}
+.pwa{position:fixed;left:12px;right:12px;bottom:12px;z-index:60;max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:14px;box-shadow:0 10px 40px rgba(0,0,0,.28);border-top:4px solid var(--ouro);animation:pwaS .25s ease-out}
+@keyframes pwaS{from{transform:translateY(30px);opacity:0}}
+.pwa-c{display:flex;gap:12px;align-items:flex-start}.pwa-c img{border-radius:14px;flex:none}.pwa-c>div>b{font-family:var(--disp);font-size:19px;color:var(--verde)}.pwa-c p b{color:var(--verde)}
+.pwa-c p{margin:4px 0 0;font-size:14.5px;line-height:1.45;color:#33403A}.pwa-ic{display:inline-block;border:1px solid var(--linha);border-radius:6px;padding:0 5px;font-size:13px}
+.pwa-a{display:flex;gap:8px;margin-top:12px}.pwa-a .btn{flex:1;justify-content:center}
+@media print{.pwa{display:none}}
 .grupo-box{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:16px;padding:14px 16px;border:1px dashed #1f9d55;border-radius:12px;background:#F1F8F3}
 .grupo-box>div:first-child{flex:1 1 300px}.grupo-box small{display:block;color:var(--cinza);margin-top:2px}
 .cfg-abas{margin-bottom:6px}.card>.grid:first-child{margin-top:0}.card>.grid>.sub:first-child{border-top:0;padding-top:0;margin-top:0}
@@ -2932,6 +2939,44 @@ function resultadoHolerites(m, doc, pessoas, salvos) {
 /* ── App Meu RH (funcionário vê só os próprios holerites, documentos, escala e férias) ── */
 const linkMeuRH = () => pastaSite() + 'meurh';
 const MEU = { k: 'meurh_t', aba: 'hol', filtro: '3' };
+/* ── Instalar o Meu RH no celular (aparece logo ao abrir o link) ── */
+const PWA = { evt: null };
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); PWA.evt = e; if ($('#pwa')) ofertaInstalar(true); });
+window.addEventListener('appinstalled', () => { PWA.evt = null; $('#pwa')?.remove(); toast('App Meu RH instalado na tela do celular'); });
+const pwaInstalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pwaIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const pwaAndroid = () => /Android/i.test(navigator.userAgent);
+const pwaDentroApp = () => /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|; wv\)/i.test(navigator.userAgent);
+function linkChrome() {
+  const u = new URL(location.href); u.search = '?meurh'; u.hash = '';
+  return `intent://${u.host}${u.pathname}?meurh#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(u.href)};end`;
+}
+function pwaPassos() {
+  if (PWA.evt) return { botao: 'Instalar o app', txt: 'Fica com ícone na tela do celular, como um aplicativo. Não ocupa espaço e abre direto no login.' };
+  if (pwaIOS()) return { txt: pwaDentroApp() ? 'Abra este link no <b>Safari</b> e depois toque em <b>Compartilhar</b> <span class="pwa-ic">⬆︎</span> e em <b>Adicionar à Tela de Início</b>.'
+    : 'Toque em <b>Compartilhar</b> <span class="pwa-ic">⬆︎</span> (na barra do Safari) e depois em <b>Adicionar à Tela de Início</b>.' };
+  if (pwaAndroid()) return { chrome: true, txt: 'Toque nos <b>três pontinhos ⋮</b> no canto de cima e em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>. Se abriu dentro do WhatsApp, abra antes no Chrome:' };
+  return null;
+}
+function ofertaInstalar(forcar) {
+  if (!MEURH || pwaInstalado()) return;
+  let ate = 0; try { ate = +localStorage.getItem('meurh_pwa_nao') || 0; } catch (e) {}
+  if (!forcar && (ate > Date.now() || $('#pwa'))) return;
+  if (forcar && ate > Date.now() && !$('#pwa')) return;
+  const p = pwaPassos(); if (!p) return;
+  $('#pwa')?.remove();
+  const d = document.createElement('div'); d.id = 'pwa'; d.className = 'pwa no-print'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Instalar o app Meu RH');
+  d.innerHTML = `<div class="pwa-c"><img src="icone-meurh-192.png" alt="" width="56" height="56">
+    <div><b>Instale o Meu RH no seu celular</b><p>${p.txt}</p></div></div>
+    <div class="pwa-a">${p.botao ? `<button class="btn pri" id="pwa_ok">${p.botao}</button>` : p.chrome ? `<a class="btn pri" id="pwa_chrome" href="${esc(linkChrome())}">Abrir no Chrome</a>` : ''}
+      <button class="btn sec" id="pwa_nao">Agora não</button></div>`;
+  document.body.appendChild(d);
+  $('#pwa_nao').onclick = () => { try { localStorage.setItem('meurh_pwa_nao', String(Date.now() + 3 * 864e5)); } catch (e) {} d.remove(); };
+  const ok = $('#pwa_ok');
+  if (ok) ok.onclick = async () => { const ev = PWA.evt; if (!ev) return; ev.prompt(); const r = await ev.userChoice.catch(() => null); PWA.evt = null; if (r && r.outcome === 'accepted') d.remove(); else ofertaInstalar(true); };
+}
+// Android sem o pedido automático (ex.: aberto dentro do WhatsApp): espera um pouco antes de mostrar os passos
+function agendarInstalar() { if (MEURH && !pwaInstalado()) setTimeout(() => ofertaInstalar(false), PWA.evt || pwaIOS() ? 400 : 2500); }
 const meuToken = v => { try { if (v === undefined) return localStorage.getItem(MEU.k) || ''; if (v) localStorage.setItem(MEU.k, v); else localStorage.removeItem(MEU.k); } catch (e) {} return v || ''; };
 const meuTopo = () => topo('Meu RH');
 function meuErro(e) {
@@ -2950,6 +2995,7 @@ function telaMeuLogin(msg, cpf = '') {
     <button type="button" class="lnk2" id="m_esq" style="margin:12px auto 0;display:block">Esqueci minha senha</button>
   </form>${contatoRH()}</main>`;
   $('#m_prim').onclick = () => telaMeuPrimeiro('', $('#m_cpf').value);
+  agendarInstalar();
   $('#m_esq').onclick = () => telaMeuEsqueci('', $('#m_cpf').value);
   ($('#m_cpf').value ? $('#m_senha') : $('#m_cpf')).focus();
 }
@@ -3041,6 +3087,7 @@ async function carregarMeu() {
     if (r.pendentes && r.pendentes.length) return telaMeuLeitura(r.pendentes[0], r.nome, r.pendentes.length);
     Object.assign(MEU, { nome: r.nome, hs: r.holerites || [], docs: r.docs || [], gerais: r.gerais || [], ferias: r.ferias || null, temEscala: !!r.temEscala, esc: null });
     rMeu();
+    if (MEU.temEscala) avVerificar();
   } catch (e) { meuErro(e); }
 }
 const meuHols = () => holeritesDe(MEU.hs.map(h => ({ ...h, file_id: h.id, origem: 'rh', categoria: 'Holerite' })));
@@ -3050,6 +3097,102 @@ function meuFiltrados() {
   if (/^\d{4}$/.test(f)) return hs.filter(h => h.comp.slice(0, 4) === f);
   return hs;
 }
+
+/* ── Aviso do fim do intervalo: notificação 5 minutos antes de acabar o intervalo da escala publicada ──
+   Quem manda é o servidor da escala (o mesmo aviso do app Minha Escala). Aqui o funcionário só autoriza o celular.
+   Depois de ligado o cartão some: o aviso não é desligado pelo app (só sai ao tocar em "Sair"). */
+const FB_VER = '10.12.2', K_AV = 'meurh_aviso';
+const AV = { st: null, msg: '', fb: null };
+const avLer = () => { try { return JSON.parse(localStorage.getItem(K_AV) || 'null'); } catch (e) { return null; } };
+const avGravar = v => { try { v ? localStorage.setItem(K_AV, JSON.stringify(v)) : localStorage.removeItem(K_AV); } catch (e) {} };
+const avSuporta = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function avEstado() {
+  if (!avSuporta()) return pwaIOS() && !pwaInstalado() ? 'iphone' : 'sem-suporte';
+  if (Notification.permission === 'denied') return 'negado';
+  return avLer() && Notification.permission === 'granted' ? 'ligado' : 'desligado';
+}
+function cartaoAvisoMeu() {
+  if (!MEU.temEscala || !MEU.temInt) return '';
+  const st = AV.st || avEstado();
+  if (st === 'ligado') return '';
+  const corpo = {
+    desligado: '<p>Receba uma notificação no celular <b>5 minutos antes de acabar o seu intervalo</b>.</p><button class="btn pri big" id="av_ligar" style="margin-top:8px">🔔 Ligar aviso</button>',
+    carregando: '<p><span class="spin"></span> Ligando o aviso… se o celular perguntar, toque em <b>Permitir</b>.</p>',
+    negado: '<p>As notificações do Meu RH estão bloqueadas. Libere em <b>Configurações do celular → Notificações</b> (ou nas permissões do site, no navegador) e volte aqui.</p>',
+    iphone: '<p>No iPhone o aviso só funciona com o app instalado: toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>, abra o Meu RH pelo ícone novo e ligue o aviso por lá.</p>',
+    'sem-suporte': '<p>Este navegador não recebe notificações. No Android, abra o Meu RH pelo <b>Chrome</b>.</p>',
+    'off-servidor': '<p>A gerência ainda não ativou os avisos. Tente de novo mais tarde.</p>'
+  }[st] || '';
+  return `<section class="card av-meu" aria-live="polite"><h3>🔔 Aviso do fim do intervalo</h3>${corpo}${AV.msg ? `<p class="muted" style="margin-top:8px">${esc(AV.msg)}</p>` : ''}</section>`;
+}
+function avDesenhar() {
+  const b = $('#meu_aviso'); if (!b) return;
+  b.innerHTML = cartaoAvisoMeu();
+  const l = $('#av_ligar'); if (l) l.onclick = avLigar;
+}
+// a escala diz se a pessoa tem intervalo (caixa com 12h corridas não precisa do aviso); renova o código do celular 1x por semana
+async function avVerificar() {
+  try {
+    const r = await api('appEscala', { token: meuToken(), mes: '' });
+    MEU.temInt = !!(r.dados && /\d{1,2}:\d{2}/.test(r.dados.intervalo || ''));
+    avDesenhar();
+    const a = avLer();
+    if (a && avSuporta() && Notification.permission === 'granted' && Date.now() - (a.em || 0) > 7 * 864e5) {
+      const c = await api('appAviso', { token: meuToken(), op: 'config' });
+      if (!c.ligado) return;
+      const aparelho = await avCodigo(c);
+      if (aparelho !== a.aparelho) await api('appAviso', { token: meuToken(), op: 'ligar', aparelho });
+      avGravar({ aparelho, em: Date.now() });
+    }
+  } catch (e) {}
+}
+function avScript(src) {
+  return new Promise((ok, falha) => { const s = document.createElement('script'); s.src = src; s.onload = ok;
+    s.onerror = () => { s.remove(); falha(new Error('Não consegui carregar o serviço de notificações. Confira a internet.')); }; document.head.appendChild(s); });
+}
+function avFirebase(cfg) {
+  if (!AV.fb) AV.fb = (async () => {
+    await avScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app-compat.js`);
+    await avScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-messaging-compat.js`);
+    if (!firebase.apps.length) firebase.initializeApp(cfg);
+    return firebase.messaging();
+  })().catch(e => { AV.fb = null; throw e; });
+  return AV.fb;
+}
+async function avCodigo(c) {
+  const reg = await navigator.serviceWorker.register('sw-meurh.js', { scope: './' });
+  await navigator.serviceWorker.ready;
+  const msg = await avFirebase(c.config);
+  const aparelho = await msg.getToken({ vapidKey: c.vapid, serviceWorkerRegistration: reg });
+  if (!aparelho) throw new Error('O celular não gerou o código de notificação. Tente de novo.');
+  return aparelho;
+}
+async function avLigar() {
+  AV.msg = '';
+  const pedido = Notification.requestPermission(); // precisa ser pedido logo no toque (exigência do iPhone)
+  AV.st = 'carregando'; avDesenhar();
+  try {
+    const perm = await pedido;
+    if (perm !== 'granted') { AV.st = null; AV.msg = perm === 'denied' ? '' : 'Você não permitiu as notificações. Toque em "Ligar aviso" de novo e escolha Permitir.'; return avDesenhar(); }
+    const c = await api('appAviso', { token: meuToken(), op: 'config' });
+    if (!c.ligado) { AV.st = 'off-servidor'; return avDesenhar(); }
+    const aparelho = await avCodigo(c);
+    await api('appAviso', { token: meuToken(), op: 'ligar', aparelho });
+    avGravar({ aparelho, em: Date.now() });
+    AV.st = null; AV.msg = '';
+    toast('Aviso ligado! Você vai receber uma notificação de teste.');
+    api('appAviso', { token: meuToken(), op: 'testar' }).catch(() => {});
+  } catch (e) {
+    AV.st = null; AV.msg = e.message || 'Não consegui ligar o aviso.';
+    if (/sessão expirou|bloqueado/i.test(AV.msg)) return meuErro(e);
+  }
+  avDesenhar();
+}
+// ao sair, o celular deixa de receber os avisos desta pessoa (outra pode entrar no mesmo aparelho)
+function avSair() {
+  const a = avLer(), t = meuToken(); avGravar(null);
+  if (a && t) api('appAviso', { token: t, op: 'desligar', aparelho: a.aparelho }).catch(() => {});
+}
 function rMeu() {
   const abas = [['hol', 'Holerites'], ...(MEU.docs.length || (MEU.gerais || []).length ? [['docs', 'Documentos']] : []), ...(MEU.temEscala ? [['escala', 'Minha escala']] : []),
     ...(MEU.ferias && MEU.ferias.data_admissao ? [['ferias', 'Férias']] : [])];
@@ -3058,13 +3201,16 @@ function rMeu() {
   app.innerHTML = meuTopo() + `<main class="wrap estreito" style="padding-top:20px">
     <h1 style="font-size:clamp(32px,9vw,42px)">Olá, ${esc(MEU.nome || '')}</h1>
     <p class="muted" style="margin:4px 0 12px">Só você vê estas informações.</p>
+    <div id="meu_aviso">${cartaoAvisoMeu()}</div>
     ${abas.length > 1 ? `<div class="meu-abas" role="tablist">${abas.map(([k, l]) => `<button role="tab" aria-selected="${MEU.aba === k}" class="${MEU.aba === k ? 'on' : ''}" data-meuaba="${k}">${l}</button>`).join('')}</div>` : ''}
     ${corpo}
-    <section class="card"><p class="muted" style="margin:0 0 10px">Dica: deixe o Meu RH na tela do celular. No iPhone toque em <b>Compartilhar → Adicionar à Tela de Início</b>; no Android, no menu <b>⋮ → Adicionar à tela inicial</b>.</p>
-      <div class="det-acoes"><button class="btn sec" id="meu_senha">Trocar senha</button><button class="btn sec" id="meu_sair">Sair</button></div></section>
+    <section class="card">${pwaInstalado() ? '' : `<p class="muted" style="margin:0 0 10px">Dica: deixe o Meu RH na tela do celular, como um aplicativo.</p>`}
+      <div class="det-acoes">${pwaInstalado() ? '' : '<button class="btn pri" id="meu_inst">Instalar o app</button>'}<button class="btn sec" id="meu_senha">Trocar senha</button><button class="btn sec" id="meu_sair">Sair</button></div></section>
     ${contatoRH()}</main>`;
-  $('#meu_sair').onclick = () => { meuToken(null); telaMeuLogin(); };
+  $('#meu_sair').onclick = () => { avSair(); meuToken(null); telaMeuLogin(); };
   $('#meu_senha').onclick = meuTrocarSenha;
+  avDesenhar();
+  const inst = $('#meu_inst'); if (inst) inst.onclick = () => { try { localStorage.removeItem('meurh_pwa_nao'); } catch (e) {} if (!pwaPassos()) return toast('Abra este link no celular para instalar'); ofertaInstalar(true); };
   app.querySelectorAll('[data-meuaba]').forEach(b => b.onclick = () => { MEU.aba = b.dataset.meuaba; rMeu(); });
   app.querySelectorAll('[data-meu]').forEach(b => b.onclick = () => meuAbrir(b));
   const f = $('#meu_filtro'); if (f) f.onchange = () => { MEU.filtro = f.value; rMeu(); };
