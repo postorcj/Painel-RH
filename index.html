@@ -2938,7 +2938,7 @@ function resultadoHolerites(m, doc, pessoas, salvos) {
 }
 /* ── App Meu RH (funcionário vê só os próprios holerites, documentos, escala e férias) ── */
 const linkMeuRH = () => pastaSite() + 'meurh';
-const MEU = { k: 'meurh_t', aba: 'hol', filtro: '3' };
+const MEU = { k: 'meurh_t', aba: null, filtro: '3' }; // aba null = abre na escala (se tiver), senão nos holerites
 /* ── Instalar o Meu RH no celular (aparece logo ao abrir o link) ── */
 const PWA = { evt: null };
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); PWA.evt = e; if ($('#pwa')) ofertaInstalar(true); });
@@ -3194,9 +3194,9 @@ function avSair() {
   if (a && t) api('appAviso', { token: t, op: 'desligar', aparelho: a.aparelho }).catch(() => {});
 }
 function rMeu() {
-  const abas = [['hol', 'Holerites'], ...(MEU.docs.length || (MEU.gerais || []).length ? [['docs', 'Documentos']] : []), ...(MEU.temEscala ? [['escala', 'Minha escala']] : []),
+  const abas = [...(MEU.temEscala ? [['escala', 'Minha escala']] : []), ['hol', 'Holerites'], ...(MEU.docs.length || (MEU.gerais || []).length ? [['docs', 'Documentos']] : []),
     ...(MEU.ferias && MEU.ferias.data_admissao ? [['ferias', 'Férias']] : [])];
-  if (!abas.some(a => a[0] === MEU.aba)) MEU.aba = 'hol';
+  if (!abas.some(a => a[0] === MEU.aba)) MEU.aba = abas[0][0]; // primeira tela: a escala
   const corpo = MEU.aba === 'docs' ? meuDocs() : MEU.aba === 'escala' ? '<section class="card" id="meu_esc"><span class="spin"></span> Buscando a sua escala…</section>' : MEU.aba === 'ferias' ? meuFerias() : meuHolerites();
   app.innerHTML = meuTopo() + `<main class="wrap estreito" style="padding-top:20px">
     <h1 style="font-size:clamp(32px,9vw,42px)">Olá, ${esc(MEU.nome || '')}</h1>
@@ -3207,7 +3207,7 @@ function rMeu() {
     <section class="card">${pwaInstalado() ? '' : `<p class="muted" style="margin:0 0 10px">Dica: deixe o Meu RH na tela do celular, como um aplicativo.</p>`}
       <div class="det-acoes">${pwaInstalado() ? '' : '<button class="btn pri" id="meu_inst">Instalar o app</button>'}<button class="btn sec" id="meu_senha">Trocar senha</button><button class="btn sec" id="meu_sair">Sair</button></div></section>
     ${contatoRH()}</main>`;
-  $('#meu_sair').onclick = () => { avSair(); meuToken(null); telaMeuLogin(); };
+  $('#meu_sair').onclick = () => { avSair(); MEU.aba = null; meuToken(null); telaMeuLogin(); };
   $('#meu_senha').onclick = meuTrocarSenha;
   avDesenhar();
   const inst = $('#meu_inst'); if (inst) inst.onclick = () => { try { localStorage.removeItem('meurh_pwa_nao'); } catch (e) {} if (!pwaPassos()) return toast('Abra este link no celular para instalar'); ofertaInstalar(true); };
