@@ -454,6 +454,7 @@ dl.kv dd{margin:0;font-weight:600;word-break:break-word}
 .meu-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .mc-h{text-align:center;font-size:12px;font-weight:700;color:var(--cinza)}.mc-h.dom{color:var(--verm)}
 .mc-d{border:0;font-family:inherit;cursor:pointer;border-radius:8px;padding:5px 0;text-align:center;line-height:1.1;background:#E7F4EC;color:#17663a}.mc-d.sel{outline:3px solid var(--verde2);outline-offset:1px}.mc-d b{display:block;font-size:14px}.mc-d span{font-size:11px;font-weight:700}
+.mc-d.B{background:#EEF0EE;color:#7b847e;cursor:default}.mc-d.B span{font-size:12px}
 .mc-d.F{background:#FBECEA;color:#9a2a20}.mc-d.V{background:#FFF1C2;color:#7a5a00}.mc-d.hj{outline:3px solid var(--ouro);outline-offset:1px}
 details.pasta{border:1px solid var(--linha);border-radius:12px;margin-top:8px;background:#fff}
 details.pasta>summary{list-style:none;display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:12px 14px;cursor:pointer;font-weight:600;text-align:left}
@@ -3337,11 +3338,14 @@ async function meuEscala(mes) {
       const h = dias.find(x => x.d === nHoje), prox = dias.filter(x => x.d > nHoje);
       const pf = prox.find(x => x.s === 'F'), pt = prox.find(x => trab(x.s));
       hojeTxt = `<div class="meu-dest" style="border-radius:12px;padding:12px 14px;margin-bottom:10px"><small>Hoje, ${DN[hoje.getDay()]} ${nHoje}</small>
-        <div style="font-family:var(--disp);font-size:26px;font-weight:700">${esc(h ? h.txt : '—')}${h && h.h ? ' · ' + esc(h.h) : ''}</div>
+        <div style="font-family:var(--disp);font-size:26px;font-weight:700">${esc(h ? h.txt : nHoje < dias[0].d ? '🔒 A escala começa dia ' + dias[0].d : '—')}${h && h.h ? ' · ' + esc(h.h) : ''}</div>
         ${h && trab(h.s) && pf ? `<small>Próxima folga: <b>${DN[pf.w]}, ${pf.d}</b></small>` : !h || !trab(h.s) ? (pt ? `<small>Volta a trabalhar: <b>${DN[pt.w]}, ${pt.d}</b>${pt.h ? ' · ' + esc(pt.h) : ''}</small>` : '') : ''}</div>`;
     }
     let cal = DS.map((l, i) => `<div class="mc-h${i === 0 ? ' dom' : ''}">${l}</div>`).join('');
-    for (let i = 0; i < dias[0].w; i++) cal += '<div></div>';
+    // dias antes do início da escala (não vêm publicados): aparecem com cadeado
+    const d0 = dias[0].d, w1 = (dias[0].w - (d0 - 1) % 7 + 7) % 7;
+    for (let i = 0; i < w1; i++) cal += '<div></div>';
+    for (let k = 1; k < d0; k++) cal += `<div class="mc-d B" title="Antes do início da escala" aria-label="${k}: antes do início da escala"><b>${k}</b><span>🔒</span></div>`;
     dias.forEach(x => { cal += `<button type="button" class="mc-d ${x.s}${noMes && x.d === nHoje ? ' hj' : ''}" data-escdia="${x.d}" aria-label="${DN[x.w]}, ${x.d}: ${esc(x.txt + (x.h ? ', ' + x.h : ''))}"><b>${x.d}</b><span>${cod(x.s)}</span></button>`; });
     const i = r.meses.indexOf(r.mes);
     box.innerHTML = `<div class="meu-mes"><button class="btn sec sm" id="esc_ant"${i > 0 ? '' : ' disabled'} aria-label="Mês anterior">‹</button>
@@ -3351,7 +3355,7 @@ async function meuEscala(mes) {
         <span class="muted">${dias.filter(x => trab(x.s)).length} dias de trabalho · ${dias.filter(x => x.s === 'F').length} folgas · ${esc(d.domingosFolga)} domingo(s) de folga</span></p>
       <div class="meu-cal">${cal}</div>
       <div id="esc_det" class="aviso" style="margin-top:8px" hidden></div>
-      <p class="muted" style="font-size:12.5px;margin:8px 0 0">T = trabalha · F = folga · FÉ = férias. Toque num dia para ver o horário. Dúvidas sobre a escala, fale com a gerência.</p>`;
+      <p class="muted" style="font-size:12.5px;margin:8px 0 0">T = trabalha · F = folga · FÉ = férias${d0 > 1 ? ` · 🔒 = antes do início da escala (começa dia ${d0})` : ''}. Toque num dia para ver o horário. Dúvidas sobre a escala, fale com a gerência.</p>`;
     box.querySelectorAll('[data-escdia]').forEach(el => el.onclick = () => {
       const x = dias.find(z => z.d === +el.dataset.escdia), det = $('#esc_det');
       box.querySelectorAll('.mc-d.sel').forEach(z => z.classList.remove('sel')); el.classList.add('sel');
