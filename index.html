@@ -453,9 +453,10 @@ dl.kv dd{margin:0;font-weight:600;word-break:break-word}
 .meu-mes{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.meu-mes h3{margin:0}
 .meu-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .mc-h{text-align:center;font-size:12px;font-weight:700;color:var(--cinza)}.mc-h.dom{color:var(--verm)}
-.mc-d{border:0;font-family:inherit;cursor:pointer;border-radius:8px;padding:5px 0;text-align:center;line-height:1.1;background:#E7F4EC;color:#17663a}.mc-d.sel{outline:3px solid var(--verde2);outline-offset:1px}.mc-d b{display:block;font-size:14px}.mc-d span{font-size:11px;font-weight:700}
-.mc-d.B{background:#EEF0EE;color:#7b847e;cursor:default}.mc-d.B span{font-size:12px}
-.mc-d.F{background:#FBECEA;color:#9a2a20}.mc-d.V{background:#FFF1C2;color:#7a5a00}.mc-d.hj{outline:3px solid var(--ouro);outline-offset:1px}
+/* contraste forte: trabalho = escuro com letra branca; folga = branco com borda vermelha */
+.mc-d{border:1.5px solid #0B2E1D;font-family:inherit;cursor:pointer;border-radius:8px;padding:5px 0;text-align:center;line-height:1.1;background:#0B2E1D;color:#fff}.mc-d.sel{outline:3px solid #2463B5;outline-offset:2px}.mc-d b{display:block;font-size:14px}.mc-d span{font-size:11px;font-weight:700}
+.mc-d.B{background:#fff;color:#9aa39d;border:1px dashed #b7c0ba;cursor:default}.mc-d.B span{font-size:12px}
+.mc-d.F{background:#fff;color:#B42D22;border-color:#B42D22}.mc-d.V{background:#8A5A00;color:#fff;border-color:#8A5A00}.mc-d.hj{outline:3px solid var(--ouro);outline-offset:2px}
 details.pasta{border:1px solid var(--linha);border-radius:12px;margin-top:8px;background:#fff}
 details.pasta>summary{list-style:none;display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:12px 14px;cursor:pointer;font-weight:600;text-align:left}
 details.pasta>summary::after{content:none!important;display:none!important}
