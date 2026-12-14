@@ -734,7 +734,7 @@ async function mock(acao, q) {
   const docsDe = c => db.docs.filter(d => d.codigo === c);
   const juntar = () => db.adms.map(a => { const f = db.fichas[a.codigo] || {}; return { ...f, ...a, nome: f.nome || a.nome, ndocs: docsDe(a.codigo).length }; });
   const arquivo = (a, extra) => { const d = { codigo: a.codigo, tipo: q.tipo, arquivo: q.nome, file_id: 'demo' + novoId(), tamanho: String(Math.round(q.base64.length * .75)), url: '', enviado_em: agora, ...extra }; db.docs.push(d); return d; };
-  const KC = ['cargo', 'data_admissao', 'salario', 'exp_tipo', 'aso_validade'];
+  const KC = ['cargo', 'data_admissao', 'salario', 'exp_tipo', 'aso_validade', 'jornada', 'jornada_obs', 'hora_entrada', 'hora_saida', 'int_ini', 'int_fim'];
   const contrato = c => Object.fromEntries(KC.filter(k => c && k in c).map(k => [k, c[k]]));
   const ev = (a, e) => { const o = { codigo: a.codigo, id: novoId().slice(0, 12), criado_em: agora, ...e }; db.eventos.push(o); return o; };
   let r = {};
@@ -843,7 +843,7 @@ function campoHTML(f, d) {
   } else if (f.list) {
     inp = `<input id="${id}" data-k="${f.k}" value="${esc(val)}" list="dl_${f.k}" autocomplete="off" maxlength="${f.max || 120}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}><datalist id="dl_${f.k}">${f.list.map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
   } else {
-    const tipo = f.t === 'date' ? 'date' : f.t === 'email' ? 'email' : f.t === 'password' ? 'password' : 'text';
+    const tipo = f.t === 'date' ? 'date' : f.t === 'time' ? 'time' : f.t === 'email' ? 'email' : f.t === 'password' ? 'password' : 'text';
     const modo = f.mask ? (f.mask === 'tel' ? 'tel' : 'numeric') : f.t === 'email' ? 'email' : '';
     inp = `<input id="${id}" data-k="${f.k}" type="${tipo}" value="${esc(val)}" autocomplete="${f.auto || (f.t === 'password' ? 'new-password' : 'off')}"${modo ? ` inputmode="${modo}"` : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}${f.mask && f.mask !== 'tel' ? ` maxlength="${f.mask.length}"` : ` maxlength="${f.max || 120}"`}${TRAVA.has(f.k) ? ' readonly' : ''}>`;
   }
@@ -1234,6 +1234,7 @@ const FILTROS_ADM = {
   cancelado: { l: 'Canceladas', f: a => a.status === 'cancelado' }
 };
 const EXP = { '45 + 45 dias': [45, 90], '30 + 60 dias': [30, 90], '90 dias': [90] };
+const JORNADAS = ['12x36', '5x2', '6x1', 'Segunda a sexta (comercial)', 'Segunda a sábado', 'Outra'];
 const CONTRATO = [
   { k: 'cargo', l: 'Cargo', req: 1, w: 'h', list: CARGOS, max: 60 },
   { k: 'data_admissao', l: 'Data de admissão', t: 'date', req: 1, w: 'h', v: V.data },
@@ -1244,8 +1245,24 @@ const CONTRATO = [
   { k: 'ap_lider', l: 'Líder imediato do aprendiz', w: 'h', ph: 'Ex.: JOÃO DA SILVA', max: 60, up: 1, show: d => d.aprendiz === 'Sim' },
   { k: 'ap_lider_tel', l: 'Telefone do setor / líder', w: 'h', mask: 'tel', ph: '(64) 00000-0000', max: 30, show: d => d.aprendiz === 'Sim' },
   { k: 'ap_horario', l: 'Horário de entrada e saída', w: 'h', ph: 'Ex.: 07:00 às 13:00', max: 60, show: d => d.aprendiz === 'Sim' },
-  { k: 'ap_dia_curso', l: 'Dia favorável para o curso', w: 'h', ph: 'Ex.: Quarta-feira', max: 60, show: d => d.aprendiz === 'Sim' }
+  { k: 'ap_dia_curso', l: 'Dia favorável para o curso', w: 'h', ph: 'Ex.: Quarta-feira', max: 60, show: d => d.aprendiz === 'Sim' },
+  { sub: 'Horário de trabalho' },
+  { k: 'jornada', l: 'Escala / jornada', t: 'select', op: JORNADAS, w: 'h' },
+  { k: 'jornada_obs', l: 'Folgas / observação', w: 'h', ph: 'Ex.: dias alternados; folga aos domingos', max: 120 },
+  { k: 'hora_entrada', l: 'Entrada', t: 'time', w: 'h' },
+  { k: 'hora_saida', l: 'Saída', t: 'time', w: 'h' },
+  { k: 'int_ini', l: 'Intervalo: início', t: 'time', w: 'h' },
+  { k: 'int_fim', l: 'Intervalo: fim', t: 'time', w: 'h', v: (v, d) => d.int_ini ? '' : 'Preencha também o início do intervalo' }
 ];
+// horário de trabalho em texto (ficha, PDF e e-mail para a contabilidade)
+function horarioLinhas(a) {
+  const x = [];
+  if (a.jornada) x.push(['Escala / jornada', a.jornada + (a.jornada_obs ? ' – ' + a.jornada_obs : '')]);
+  else if (a.jornada_obs) x.push(['Escala / jornada', a.jornada_obs]);
+  if (a.hora_entrada || a.hora_saida) x.push(['Horário de entrada e saída', (a.hora_entrada || '—') + ' às ' + (a.hora_saida || '—')]);
+  if (a.int_ini || a.int_fim) x.push(['Intervalo', (a.int_ini || '—') + ' às ' + (a.int_fim || '—')]);
+  return x;
+}
 const AP_PAD = { ap_lider: 'ap_lider', ap_lider_tel: 'ap_lider_tel', ap_horario: 'ap_horario', ap_dia_curso: 'ap_dia_curso', salario: 'ap_salario' };
 const comPadraoAp = (d, cfg) => { const o = { ...d }; if (o.aprendiz === 'Sim') Object.entries(AP_PAD).forEach(([k, c]) => { if (!o[k] && cfg[c]) o[k] = cfg[c]; }); return o; };
 const DESLIG = [
@@ -1937,6 +1954,7 @@ function subDados() {
     <section class="card"><h3>Contrato</h3>${kv([['Cargo', a.cargo], ['Data de admissão', dataBR(a.data_admissao)], ['Salário', a.salario ? 'R$ ' + a.salario : ''],
       ['Experiência', a.exp_tipo], ['Fim da experiência', fimExp], ['Validade do ASO', dataBR(a.aso_validade)], ['Jovem aprendiz', a.aprendiz || 'Não'],
       ...(a.aprendiz === 'Sim' ? [['Líder imediato', [a.ap_lider, a.ap_lider_tel].filter(Boolean).join(' – ')], ['Horário', a.ap_horario], ['Dia do curso', a.ap_dia_curso]] : []),
+      ...(horarioLinhas(a).length ? horarioLinhas(a) : [['Horário de trabalho', '']]),
       ['Cadastrado', a.origem === 'rh' ? 'Pelo RH' : 'Pelo portal de admissão']])}</section>
     ${SECOES.map(s => `<section class="card"><h3>${esc(s.t)}</h3>${resumoSecao(s, d)}</section>`).join('')}
   </div>`;
@@ -2519,7 +2537,8 @@ function fichaHtmlPdf(p) {
   const contrato = [['Cargo', a.cargo], ['Data de admissão', dataBR(a.data_admissao)], ['Salário', a.salario ? 'R$ ' + a.salario : ''],
     ['Contrato de experiência', a.exp_tipo], ['Fim da experiência', ad && exp ? exp.map(n => fmt(addDias(ad, n - 1))).join(' e ') : ''],
     ['Jovem aprendiz', a.aprendiz || 'Não'], ['Validade do ASO', dataBR(a.aso_validade)],
-    ...(a.aprendiz === 'Sim' ? [['Líder imediato / telefone', [a.ap_lider, a.ap_lider_tel].filter(Boolean).join(' – ')], ['Horário de entrada e saída', a.ap_horario], ['Dia favorável para o curso', a.ap_dia_curso]] : [])];
+    ...(a.aprendiz === 'Sim' ? [['Líder imediato / telefone', [a.ap_lider, a.ap_lider_tel].filter(Boolean).join(' – ')], ['Horário de entrada e saída', a.ap_horario], ['Dia favorável para o curso', a.ap_dia_curso]] : []),
+    ...horarioLinhas(a)];
   const secao = s => linhas(s.campos.filter(f => f.k && (!f.show || f.show(d))).map(f => [f.l, f.t === 'date' ? dataBR(d[f.k]) : d[f.k]]));
   return `<html><head><meta charset="utf-8"><style>
     *{box-sizing:border-box} body{font-family:Arial,Helvetica,sans-serif;font-size:10.5px;color:#111;margin:0 auto;max-width:180mm}
@@ -3549,7 +3568,8 @@ async function modalEnviarFicha(sel) {
       ${docs.length ? docs.map(f => `<label class="pes${!sel || sel.includes(f.file_id) ? ' on' : ''}"><input type="checkbox" class="env-doc" value="${esc(f.file_id)}" data-tam="${+f.tamanho || 0}"${!sel || sel.includes(f.file_id) ? ' checked' : ''}>
         <span><b>${esc(rotuloDoc(f))}</b><small>${esc(f.arquivo)} · ${kb(f.tamanho)}</small></span></label>`).join('') : '<p class="muted" style="padding:8px 12px;margin:0">Nenhum documento anexado.</p>'}</div>
       <small id="env_tam"></small></div>
-    <div class="fld" style="margin-top:12px"><label for="env_msg">Mensagem</label><textarea id="env_msg" maxlength="2000">${esc(sel ? `Olá!\n\nSeguem em anexo os holerites de ${p.nome}${R.det.adm.cargo ? ', ' + R.det.adm.cargo : ''}.\n\nQualquer dúvida, estamos à disposição.\n\nRH – Posto Trevo\n${CONFIG.RH_FIXO} · ${CONFIG.RH_CELULAR}` : `Olá!\n\nSeguem em anexo a ficha de registro e os documentos de ${p.nome}${R.det.adm.cargo ? ', ' + R.det.adm.cargo : ''}${R.det.adm.data_admissao ? ', admitido(a) em ' + dataBR(R.det.adm.data_admissao) : ''}${aprendiz ? ' (jovem aprendiz)' : ''}.\n\nQualquer dúvida, estamos à disposição.\n\nRH – Posto Trevo\n${CONFIG.RH_FIXO} · ${CONFIG.RH_CELULAR}`)}</textarea></div>
+    ${!sel && !horarioLinhas(R.det.adm).length ? '<div class="aviso" style="margin-top:12px">O <b>horário de trabalho</b> não está preenchido. Feche, clique em <b>Contrato</b> e preencha para ele ir junto na mensagem.</div>' : ''}
+    <div class="fld" style="margin-top:12px"><label for="env_msg">Mensagem</label><textarea id="env_msg" maxlength="2000">${esc(sel ? `Olá!\n\nSeguem em anexo os holerites de ${p.nome}${R.det.adm.cargo ? ', ' + R.det.adm.cargo : ''}.\n\nQualquer dúvida, estamos à disposição.\n\nRH – Posto Trevo\n${CONFIG.RH_FIXO} · ${CONFIG.RH_CELULAR}` : `Olá!\n\nSeguem em anexo a ficha de registro e os documentos de ${p.nome}${R.det.adm.cargo ? ', ' + R.det.adm.cargo : ''}${R.det.adm.data_admissao ? ', admitido(a) em ' + dataBR(R.det.adm.data_admissao) : ''}${aprendiz ? ' (jovem aprendiz)' : ''}.${horarioLinhas(R.det.adm).length ? '\n\nHorário de trabalho:\n' + horarioLinhas(R.det.adm).map(([l, v]) => '- ' + l + ': ' + v).join('\n') : ''}\n\nQualquer dúvida, estamos à disposição.\n\nRH – Posto Trevo\n${CONFIG.RH_FIXO} · ${CONFIG.RH_CELULAR}`)}</textarea></div>
     <div class="modal-acoes"><button class="btn sec" data-act="fechar">Cancelar</button><button class="btn pri" id="env_ok">${ic('mail')}Enviar</button></div>`, true);
   const tam = () => { const t = [...m.querySelectorAll('.env-doc:checked')].reduce((s, i) => s + +i.dataset.tam, 0);
     m.querySelector('#env_tam').textContent = `Documentos marcados: ${kb(t)}${t > 23 * 1048576 ? ' – passa do limite de 24 MB do e-mail' : ''}`; };
@@ -3637,7 +3657,7 @@ const ACOES_RH = {
     const { adm: a, ficha: d, docs } = R.det;
     const fal = docsVisiveis(d).filter(x => x.req && !docs.some(f => f.tipo === x.k));
     modalForm({ titulo: 'Aprovar e efetivar', defs: CONTRATO,
-      texto: 'O colaborador passa para a lista de <b>funcionários ativos</b>. Confirme os dados do contrato:',
+      texto: 'O colaborador passa para a lista de <b>funcionários ativos</b>. Confirme os dados do contrato e o <b>horário de trabalho</b> (vai junto no e-mail para a contabilidade):',
       extra: fal.length ? `<div class="aviso">Faltam documentos obrigatórios: ${esc(fal.map(x => x.l).join(', '))}.</div>` : '',
       d: { cargo: a.cargo, data_admissao: a.data_prevista || hojeISO(), exp_tipo: '45 + 45 dias' }, ok: 'Aprovar',
       async onOk(dd) {
