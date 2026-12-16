@@ -490,6 +490,7 @@ details.ger-d{border:0;padding:4px 0 0}.ger-l{display:grid;grid-template-columns
 .pwa-c p{margin:4px 0 0;font-size:14.5px;line-height:1.45;color:#33403A}.pwa-ic{display:inline-block;border:1px solid var(--linha);border-radius:6px;padding:0 5px;font-size:13px}
 .pwa-a{display:flex;gap:8px;margin-top:12px}.pwa-a .btn{flex:1;justify-content:center}
 @media print{.pwa{display:none}}
+.aviso-prev{border-left:4px solid var(--ouro);background:#FFF8E1;color:#3D3200}
 .grupo-box{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:16px;padding:14px 16px;border:1px dashed #1f9d55;border-radius:12px;background:#F1F8F3}
 .grupo-box>div:first-child{flex:1 1 300px}.grupo-box small{display:block;color:var(--cinza);margin-top:2px}
 .cfg-abas{margin-bottom:6px}.card>.grid:first-child{margin-top:0}.card>.grid>.sub:first-child{border-top:0;padding-top:0;margin-top:0}
@@ -789,7 +790,16 @@ async function mock(acao, q) {
     case 'removerEvento': { rh(); const e = db.eventos.find(x => x.id === q.id && x.codigo === q.codigo); if (!e) throw new Error('Registro não encontrado.');
       if (['desligamento', 'reintegracao'].includes(e.tipo)) throw new Error('Esse registro faz parte do histórico e não pode ser excluído.');
       db.eventos = db.eventos.filter(x => x !== e); break; }
+    case 'avisoPrevio': { rh(); const a = adm(q.codigo), d = q.dados || {}; if (a.status !== 'aprovado') throw new Error('Só para funcionários ativos.');
+      if (!d.aviso_data || !d.aviso_fim) throw new Error('Informe a data do aviso e o último dia do contrato.');
+      const novo = a.aviso_status !== 'ativo'; Object.assign(a, d, { aviso_status: 'ativo' });
+      if (novo) ev(a, { tipo: 'aviso', subtipo: d.aviso_quem + ' · ' + d.aviso_tipo, data: d.aviso_data, data_fim: d.aviso_fim, dias: d.aviso_dias, descricao: [d.aviso_reducao && 'Redução: ' + d.aviso_reducao, d.aviso_obs].filter(Boolean).join(' · ') });
+      break; }
+    case 'cancelarAviso': { rh(); const a = adm(q.codigo); if (a.aviso_status !== 'ativo') throw new Error('Não há aviso prévio em andamento.');
+      ev(a, { tipo: 'aviso', subtipo: 'Cancelado', data: iso(hoje0()), descricao: q.motivo || '' });
+      ['aviso_quem', 'aviso_tipo', 'aviso_data', 'aviso_dias', 'aviso_inicio', 'aviso_fim', 'aviso_reducao', 'aviso_obs', 'aviso_status'].forEach(k => { a[k] = ''; }); break; }
     case 'desligar': { rh(); const a = adm(q.codigo), d = q.dados || {}; if (a.status !== 'aprovado') throw new Error('Só funcionários ativos podem ser desligados.');
+      if (a.aviso_status === 'ativo') a.aviso_status = 'concluido';
       if (!d.deslig_data || !d.deslig_tipo) throw new Error('Informe a data e o tipo de desligamento.');
       Object.assign(a, d, { status: 'desligado', deslig_em: agora, grupo_pendente: 'remover' });
       ev(a, { tipo: 'desligamento', subtipo: d.deslig_tipo, data: d.deslig_data, descricao: [d.deslig_aviso && 'Aviso prévio: ' + d.deslig_aviso, d.deslig_recontratar && 'Pode ser recontratado: ' + d.deslig_recontratar, d.deslig_motivo].filter(Boolean).join(' · ') });
@@ -1272,9 +1282,54 @@ const DESLIG = [
   { k: 'deslig_recontratar', l: 'Pode ser recontratado?', t: 'select', w: 'h', op: ['Sim', 'Não', 'Avaliar'] },
   { k: 'deslig_motivo', l: 'Motivo / observações', t: 'textarea' }
 ];
+/* ── aviso prévio ── */
+const AV_EMP = 'Empresa (dispensa sem justa causa)', AV_FUNC = 'Funcionário (pedido de demissão)', AV_7D = '7 dias corridos no fim';
+const AVISO = [
+  { k: 'aviso_quem', l: 'Quem deu o aviso', t: 'select', req: 1, w: 'h', op: [AV_EMP, AV_FUNC] },
+  { k: 'aviso_tipo', l: 'Aviso', t: 'select', req: 1, w: 'h', op: ['Trabalhado', 'Indenizado'] },
+  { k: 'aviso_data', l: 'Data do aviso (dia que assinou)', t: 'date', req: 1, w: 'h', v: V.data },
+  { k: 'aviso_dias', l: 'Dias de aviso', w: 'h', mask: '000', max: 3, ph: '30' },
+  { k: 'aviso_inicio', l: 'Início do aviso', t: 'date', w: 'h', v: V.data, hint: 'Normalmente o dia seguinte ao aviso.' },
+  { k: 'aviso_fim', l: 'Último dia do contrato', t: 'date', req: 1, w: 'h', v: (v, d) => V.data(v) || (d.aviso_data && v < d.aviso_data ? 'Não pode ser antes da data do aviso' : '') },
+  { k: 'aviso_reducao', l: 'Redução escolhida pelo funcionário', t: 'select', w: 'h', op: ['2 horas por dia', AV_7D],
+    show: d => d.aviso_tipo === 'Trabalhado' && d.aviso_quem === AV_EMP, hint: 'Art. 488 da CLT: 2 horas a menos por dia ou 7 dias corridos sem trabalhar.' },
+  { k: 'aviso_obs', l: 'Observações', t: 'textarea', max: 500 }
+];
+const emAviso = a => a && a.status === 'aprovado' && a.aviso_status === 'ativo';
+// Lei 12.506/2011: 30 dias + 3 por ano completo de casa (até 90) quando a empresa dispensa; pedido de demissão = 30
+function diasAvisoSugeridos(a, quem, dataAviso) {
+  if (quem !== AV_EMP) return 30;
+  const ad = data(a.data_admissao), dv = data(dataAviso) || hoje0(); if (!ad) return 30;
+  let anos = dv.getFullYear() - ad.getFullYear();
+  if (dv.getMonth() < ad.getMonth() || (dv.getMonth() === ad.getMonth() && dv.getDate() < ad.getDate())) anos--;
+  return Math.min(90, 30 + 3 * Math.max(0, anos));
+}
+// datas que interessam ao RH: folga dos 7 dias, último dia trabalhado e prazo de pagar a rescisão (10 dias, art. 477 §6º)
+function datasAviso(a) {
+  const fim = data(a.aviso_fim), dv = data(a.aviso_data); if (!fim) return {};
+  const o = { fim };
+  if (a.aviso_tipo === 'Trabalhado' && a.aviso_reducao === AV_7D) { o.folgaIni = addDias(fim, -6); o.ultTrab = addDias(fim, -7); }
+  else if (a.aviso_tipo === 'Indenizado' && dv) o.ultTrab = dv;
+  else o.ultTrab = fim;
+  o.pagar = addDias(a.aviso_tipo === 'Indenizado' && dv ? dv : fim, 10);
+  return o;
+}
+function faixaAviso(a) {
+  if (!emAviso(a)) return '';
+  const x = datasAviso(a), falta = x.fim ? diasAte(x.fim) : null;
+  const quem = a.aviso_quem === AV_FUNC ? 'pedido de demissão' : 'dispensa pela empresa';
+  return `<div class="aviso aviso-prev">
+    <div><b>Em aviso prévio ${esc((a.aviso_tipo || '').toLowerCase())}</b> · ${quem}${a.aviso_dias ? ` · ${esc(a.aviso_dias)} dias` : ''}
+      <br>Avisado em <b>${esc(dataBR(a.aviso_data))}</b> · último dia do contrato <b>${esc(dataBR(a.aviso_fim))}</b>${falta !== null ? (falta > 0 ? ` (faltam ${falta} dia${falta > 1 ? 's' : ''})` : falta === 0 ? ' (hoje)' : ' (já passou)') : ''}
+      ${a.aviso_reducao ? `<br>Redução: <b>${esc(a.aviso_reducao)}</b>${x.folgaIni ? ` – folga de ${fmt(x.folgaIni)} a ${fmt(x.fim)}, último dia trabalhado ${fmt(x.ultTrab)}` : ''}` : ''}
+      ${x.pagar ? `<br>Pagar a rescisão até <b>${fmt(x.pagar)}</b> <small class="muted">(10 dias, art. 477 da CLT – confirme com a contabilidade)</small>` : ''}
+      ${a.aviso_obs ? `<br><small>${esc(a.aviso_obs)}</small>` : ''}</div>
+    <div class="det-acoes no-print" style="margin:8px 0 0"><button class="btn pri sm" data-act="desligar">Concluir desligamento</button>
+      <button class="btn sec sm" data-act="avisoprevio">Editar aviso</button><button class="btn sec sm" data-act="avisocancelar">Cancelar aviso</button></div></div>`;
+}
 const OCORRENCIAS = ['Advertência', 'Suspensão', 'Atestado médico', 'Falta', 'Atraso', 'Elogio', 'Outro'];
 const CATEG_RH = ['Ficha de registro', 'Contrato de trabalho', 'Contrato de experiência', 'ASO / exame', 'Holerite', 'Recibo de férias',
-  'Informe de rendimentos (IR)', 'Recibo de 13º salário', 'Advertência / suspensão', 'Atestado', 'TRCT / rescisão', 'Exame demissional', 'Outros'];
+  'Informe de rendimentos (IR)', 'Recibo de 13º salário', 'Advertência / suspensão', 'Atestado', 'Aviso prévio', 'TRCT / rescisão', 'Exame demissional', 'Outros'];
 const APP_CAT_PADRAO = ['Holerite', 'Recibo de férias', 'Informe de rendimentos (IR)', 'Recibo de 13º salário'];
 const catsAppCfg = cfg => { try { const l = JSON.parse(cfg.app_categorias || 'null'); return Array.isArray(l) ? l : APP_CAT_PADRAO; } catch (e) { return APP_CAT_PADRAO; } };
 const cardAppCats = () => `<section class="card"><h3>Link do app</h3>
@@ -1346,6 +1401,15 @@ function alertasFunc(p, evs) {
     const f = addDias(ad, n - 1), d = diasAte(f);
     if (d >= -3 && d <= 15) add(f, i < arr.length - 1 ? `Fim do 1º período de experiência (${n} dias): prorrogar ou desligar` : `Fim do contrato de experiência (${n} dias): depois disso passa a ser prazo indeterminado`, d <= 5 ? 2 : 1);
   });
+  if (emAviso(p)) {
+    const x = datasAviso(p);
+    if (x.fim) {
+      const d = diasAte(x.fim);
+      if (d <= 10) add(x.fim, d < 0 ? 'Aviso prévio terminou: registre o desligamento' : 'Último dia do aviso prévio: depois, registre o desligamento', d <= 3 ? 2 : 1);
+      if (x.folgaIni && diasAte(x.folgaIni) >= -6 && diasAte(x.folgaIni) <= 7) add(x.folgaIni, 'Começa a folga de 7 dias do aviso prévio: ajuste a escala', 1);
+      if (x.pagar && diasAte(x.pagar) <= 12) add(x.pagar, 'Prazo para pagar a rescisão (aviso prévio)', 2);
+    }
+  }
   const aso = data(p.aso_validade);
   if (aso && diasAte(aso) <= 30) add(aso, diasAte(aso) < 0 ? 'ASO vencido: agendar exame periódico' : 'ASO vencendo: agendar exame periódico', diasAte(aso) <= 7 ? 2 : 1);
   const cnh = data(p.cnh_validade);
@@ -1496,7 +1560,7 @@ function itensHTML() {
   }
   return l.map(a => {
     const meta = R.aba === 'func'
-      ? [a.cargo || 'Sem cargo', a.status === 'aprovado' && a.data_admissao && tempoCasa(a.data_admissao) + ' de casa',
+      ? [a.cargo || 'Sem cargo', emAviso(a) ? 'Em aviso prévio até ' + dataBR(a.aviso_fim) : a.status === 'aprovado' && a.data_admissao && tempoCasa(a.data_admissao) + ' de casa',
          a.status === 'desligado' && a.deslig_data && 'Desligado em ' + dataBR(a.deslig_data)]
       : [a.cargo, a.data_prevista && 'Início ' + dataBR(a.data_prevista), a.ndocs + ' anexo(s)', 'Atualizado ' + (a.atualizado_em || '')];
     const nal = R.aba === 'func' ? R.al.filter(x => x.codigo === a.codigo && x.nivel > 0).length : 0;
@@ -1902,6 +1966,7 @@ function rFunc() {
   if (st === 'aprovado' && !a.atualizacao) ac.push(`<button class="btn sec" data-act="atabrir">${ic('send')}Pedir atualização</button>`);
   ac.push(`<button class="btn sec" data-act="appfunc">${ic('send')}App Meu RH</button>`);
   if (st === 'aprovado' || st === 'desligado') ac.push(`<button class="btn sec" data-act="praescala">${ic('send')}${st === 'desligado' ? 'Avisar a escala do desligamento' : 'Enviar para a escala'}</button>`);
+  if (st === 'aprovado' && !emAviso(a)) ac.push(`<button class="btn sec" data-act="avisoprevio">${ic('file')}Aviso prévio</button>`);
   ac.push(st === 'aprovado' ? `<button class="btn perigo" data-act="desligar">${ic('exit')}Desligar</button>` : `<button class="btn sec" data-act="reintegrar">${ic('userplus')}Reintegrar</button>`);
   let corpo = '';
   if (R.sub === 'docs') corpo = subDocs();
@@ -1923,6 +1988,7 @@ function rFunc() {
         <div><span>Ocorrências</span><b>${nOc}</b></div>
         <div><span>Documentos</span><b>${docs.length}</b></div>
       </div>
+      ${faixaAviso(a)}
       ${st === 'desligado' ? `<div class="aviso"><b>Desligado em ${esc(dataBR(a.deslig_data))}</b> · ${esc(a.deslig_tipo)}${a.deslig_aviso ? ' · aviso ' + esc(a.deslig_aviso.toLowerCase()) : ''}${a.deslig_recontratar ? ' · recontratar: ' + esc(a.deslig_recontratar) : ''}${a.deslig_motivo ? `<br>${esc(a.deslig_motivo)}` : ''}</div>` : ''}
       ${a.grupo_pendente === 'remover' && st === 'desligado' ? `<div class="aviso erro no-print faixa2"><span><b>Remover do grupo Avisos Posto Trevo</b> no WhatsApp${p.celular ? ` · celular ${esc(p.celular)}` : ''}</span>
         <button class="btn sec sm" data-act="grupoinfo">Como remover</button><button class="btn pri sm" data-act="grupofeito">Já removi</button></div>`
@@ -2011,7 +2077,7 @@ const PASTAS_DOC = [
   { k: 'ferias', l: 'Férias', ic: 'file', cats: ['Recibo de férias'] },
   { k: 'saude', l: 'Saúde e segurança', ic: 'file', cats: ['ASO / exame', 'Atestado'] },
   { k: 'ocorr', l: 'Ocorrências', ic: 'file', cats: ['Advertência / suspensão'] },
-  { k: 'deslig', l: 'Desligamento', ic: 'file', cats: ['TRCT / rescisão', 'Exame demissional'] },
+  { k: 'deslig', l: 'Desligamento', ic: 'file', cats: ['Aviso prévio', 'TRCT / rescisão', 'Exame demissional'] },
   { k: 'outros', l: 'Outros', ic: 'file', cats: [] }
 ];
 // o documento aparece no app? (app_vis do documento manda; vazio = segue o tipo em Configurações)
@@ -2100,7 +2166,7 @@ function subCargo() {
       <li><span class="dt">${dataBR(a.data_admissao) || '—'}</span><div><b>Admissão</b><small>Cargo inicial e salário estão em Contrato.</small></div><span></span></li></ul>
   </section>`;
 }
-const NOME_EV = { envio: 'Envio por e-mail', ferias: 'Férias', ocorrencia: 'Ocorrência', cargo: 'Cargo e salário', desligamento: 'Desligamento', reintegracao: 'Reintegração' };
+const NOME_EV = { aviso: 'Aviso prévio', envio: 'Envio por e-mail', ferias: 'Férias', ocorrencia: 'Ocorrência', cargo: 'Cargo e salário', desligamento: 'Desligamento', reintegracao: 'Reintegração' };
 function subHist() {
   const a = R.det.adm;
   const l = R.det.eventos.map(e => ({ d: e.data, t: NOME_EV[e.tipo] + (e.subtipo ? ': ' + e.subtipo : ''),
@@ -3714,10 +3780,42 @@ const ACOES_RH = {
       texto: 'Para promoções e reajustes, prefira <b>Cargo e salário → Registrar alteração</b>, que guarda o histórico.',
       async onOk(dd) { await api('atualizarContrato', { senha: R.senha, codigo: a.codigo, contrato: pega(CONTRATO, dd) }); toast('Contrato atualizado'); await recarregarDet(); } });
   },
+  avisoprevio() {
+    const a = R.det.adm, editar = emAviso(a);
+    const recalc = (dd, k) => {
+      const set = (c, v) => { dd[c] = v; const el = $('#f_' + c); if (el) el.value = v; };
+      if (k === 'aviso_quem' || k === 'aviso_data') set('aviso_dias', String(diasAvisoSugeridos(a, dd.aviso_quem, dd.aviso_data)));
+      if (k === 'aviso_data' && data(dd.aviso_data)) set('aviso_inicio', iso(addDias(data(dd.aviso_data), 1)));
+      if (['aviso_quem', 'aviso_data', 'aviso_dias', 'aviso_inicio'].includes(k) && data(dd.aviso_inicio) && +dd.aviso_dias > 0)
+        set('aviso_fim', iso(addDias(data(dd.aviso_inicio), +dd.aviso_dias - 1)));
+      if (dd.aviso_quem !== AV_EMP || dd.aviso_tipo !== 'Trabalhado') dd.aviso_reducao = '';
+    };
+    const d0 = editar ? pega(AVISO, a) : { aviso_quem: AV_EMP, aviso_tipo: 'Trabalhado', aviso_data: hojeISO() };
+    if (!editar) { recalc(d0, 'aviso_data'); recalc(d0, 'aviso_quem'); }
+    modalForm({ titulo: editar ? 'Editar aviso prévio' : 'Registrar aviso prévio', defs: AVISO, d: d0, ok: editar ? 'Salvar' : 'Registrar aviso',
+      texto: `<b>${esc(pessoa().nome)}</b> continua ativo até o último dia do contrato. Os dias e a data final são calculados sozinhos – confira com o documento assinado.`,
+      extra: '<p class="muted" style="font-size:13px;margin:-4px 0 12px">Empresa que dispensa: 30 dias + 3 por ano completo de casa, até 90 (Lei 12.506/2011). Pedido de demissão: 30 dias.</p>',
+      arquivo: editar ? 'Anexar outro documento (opcional)' : 'Anexar o aviso assinado (opcional)',
+      aoMudar: (k, dd) => recalc(dd, k),
+      validar: dd => dd.aviso_quem === AV_EMP && dd.aviso_tipo === 'Trabalhado' && !dd.aviso_reducao ? 'Informe a redução escolhida pelo funcionário (2 horas por dia ou 7 dias corridos)' : '',
+      async onOk(dd, fs) {
+        await api('avisoPrevio', { senha: R.senha, codigo: a.codigo, dados: pega(AVISO, dd) });
+        if (fs.length) await subirRH(a.codigo, fs, { categoria: 'Aviso prévio', descricao: 'Aviso prévio de ' + dataBR(dd.aviso_data) });
+        toast(editar ? 'Aviso prévio atualizado' : 'Aviso prévio registrado'); await recarregarDet('dados');
+      } });
+  },
+  async avisocancelar(b) {
+    const motivo = prompt('Cancelar o aviso prévio (ex.: a empresa e o funcionário desistiram do desligamento)? Escreva o motivo:');
+    if (motivo === null) return;
+    b.disabled = true;
+    try { await api('cancelarAviso', { senha: R.senha, codigo: R.det.adm.codigo, motivo }); toast('Aviso prévio cancelado'); await recarregarDet('dados'); }
+    catch (e) { b.disabled = false; erroRH(e); }
+  },
   desligar() {
-    const a = R.det.adm;
-    modalForm({ titulo: 'Registrar desligamento', defs: DESLIG, d: { deslig_data: hojeISO() }, ok: 'Confirmar desligamento',
-      texto: `<b>${esc(pessoa().nome)}</b> sai da lista de ativos e dos comunicados. A ficha, os documentos e o histórico continuam guardados.`,
+    const a = R.det.adm, av = emAviso(a);
+    const d0 = av ? { deslig_data: a.aviso_fim, deslig_tipo: a.aviso_quem === AV_FUNC ? 'Pedido de demissão' : 'Sem justa causa (pela empresa)', deslig_aviso: a.aviso_tipo, deslig_motivo: a.aviso_obs || '' } : { deslig_data: hojeISO() };
+    modalForm({ titulo: 'Registrar desligamento', defs: DESLIG, d: d0, ok: 'Confirmar desligamento',
+      texto: `<b>${esc(pessoa().nome)}</b> sai da lista de ativos e dos comunicados. A ficha, os documentos e o histórico continuam guardados.${av ? ' Os dados abaixo vieram do aviso prévio.' : ''}`,
       arquivo: 'Anexar TRCT, aviso prévio ou exame demissional (opcional)',
       async onOk(dd, fs) {
         const r = await api('desligar', { senha: R.senha, codigo: a.codigo, dados: pega(DESLIG, dd) });
